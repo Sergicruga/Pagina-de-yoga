@@ -402,8 +402,8 @@
                   </select>
                 </label>
                 <label>Duracion<input id="itemDuration" placeholder="24 min"></label>
-                <label>Precio individual (obligatorio si es premium)<input id="itemPrice" type="number" min="0" step="0.5" placeholder="9"></label>
-                <label>Dias de acceso tras la compra<input id="itemAccessDays" type="number" min="0" step="1" placeholder="30"><small>Usa 0 para acceso sin caducidad.</small></label>
+                <label><span id="itemPriceLabel">Precio del contenido (obligatorio si es premium)</span><input id="itemPrice" type="number" min="0" step="0.5" placeholder="9"><small id="itemPriceHelp" hidden></small></label>
+                <label><span id="itemAccessDaysLabel">Dias de acceso tras la compra</span><input id="itemAccessDays" type="number" min="0" step="1" placeholder="30"><small>Usa 0 para acceso sin caducidad.</small></label>
               </div>
               <label id="itemBodyField" hidden>Texto completo<textarea id="itemBody" rows="7" placeholder="Escribe aqui el pensamiento, introduccion o contenido que quieras compartir"></textarea></label>
               <div class="content-source-grid">
@@ -411,10 +411,14 @@
                   <input id="itemYoutubeUrl" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=...">
                   <small>Puede ser un enlace normal, corto, Shorts o embed.</small>
                 </label>
-                <label id="itemAudioField" hidden>Archivo de audio
-                  <input id="itemAudioFile" type="file" accept="audio/*" multiple>
+                <div class="upload-field" id="itemAudioField" hidden>
+                  <label for="itemAudioFile">Archivos de audio
+                    <input id="itemAudioFile" type="file" accept="audio/*" multiple>
+                  </label>
                   <small id="itemAudioStatus">Puedes seleccionar uno o varios archivos de audio.</small>
-                </label>
+                  <ul class="selected-file-list" id="itemAudioList" hidden></ul>
+                  <button class="secondary-button compact-button" id="clearSelectedAudiosButton" type="button" hidden>Quitar audios seleccionados</button>
+                </div>
                 <label id="itemBookField" hidden>Libro o documento
                   <input id="itemBookFile" type="file" accept=".pdf,.epub,application/pdf,application/epub+zip">
                   <small id="itemBookStatus">PDF o EPUB.</small>

@@ -267,6 +267,7 @@ const siteSettingsCategory = "__site";
 let pendingPanel = null;
 let siteSettingsDatabaseId = null;
 let editingItemId = null;
+let pendingAudioFiles = [];
 let currentTeacherSlide = 0;
 let pendingSitePhotoPreviewUrl = null;
 let pendingSubscriptionPlan = null;
@@ -1605,10 +1606,16 @@ function renderDashboard() {
 }
 
 function renderAdminRows() {
-  adminRows.innerHTML = state.items.map((item) => `
+  adminRows.innerHTML = state.items.map((item) => {
+    const resourceCount = normalizeItemAssets(item).length;
+    const typeSummary = item.type === "pack"
+      ? `${escapeHtml(contentTypeLabel(item.type))}<br><small>${resourceCount} recurso${resourceCount === 1 ? "" : "s"}</small>`
+      : escapeHtml(contentTypeLabel(item.type));
+
+    return `
     <tr>
       <td>${escapeHtml(item.title)}</td>
-      <td>${escapeHtml(contentTypeLabel(item.type))}</td>
+      <td>${typeSummary}</td>
       <td>${item.premium ? item.includedInSubscription ? "Suscripcion y compra" : "Compra individual" : "Gratis"}</td>
       <td>${item.premium ? item.price > 0 ? escapeHtml(formatPrice(item.price)) : "Falta precio" : "-"}</td>
       <td>${item.accessDays > 0 ? `${escapeHtml(String(item.accessDays))} dias` : "Sin caducidad"}</td>
@@ -1620,7 +1627,8 @@ function renderAdminRows() {
         </div>
       </td>
     </tr>
-  `).join("");
+  `;
+  }).join("");
 }
 
 function updateContentTypeFields(syncCategory = false) {
@@ -1633,6 +1641,9 @@ function updateContentTypeFields(syncCategory = false) {
   const previewOptions = contentForm.querySelector(".preview-options");
   const categoryInput = document.querySelector("#itemCategory");
   const help = document.querySelector("#itemTypeHelp");
+  const priceLabel = document.querySelector("#itemPriceLabel");
+  const priceHelp = document.querySelector("#itemPriceHelp");
+  const accessDaysLabel = document.querySelector("#itemAccessDaysLabel");
 
   youtubeField.hidden = !["video", "pack"].includes(type);
   audioField.hidden = !["audio", "pack"].includes(type);
@@ -1650,11 +1661,55 @@ function updateContentTypeFields(syncCategory = false) {
     live: "Anade el enlace privado de Zoom, Meet u otra plataforma. Las personas suscritas acceden sin coste adicional."
   };
   help.textContent = helpMessages[type] || "";
+  priceLabel.textContent = type === "pack"
+    ? "Precio total del pack (obligatorio si es de pago)"
+    : type === "live"
+      ? "Precio de la clase para no suscritos"
+      : "Precio del contenido (obligatorio si es de pago)";
+  priceHelp.hidden = type !== "pack";
+  priceHelp.textContent = type === "pack"
+    ? "Este importe corresponde al pack completo, no a cada archivo."
+    : "";
+  accessDaysLabel.textContent = type === "pack" ? "Dias de acceso al pack" : "Dias de acceso tras la compra";
 
   if (syncCategory && ["book", "thought"].includes(type)) categoryInput.value = "Sobre mi";
   if (syncCategory && !["book", "thought"].includes(type) && categoryInput.value === "Sobre mi") {
     categoryInput.value = "Yoga";
   }
+}
+
+function editingAudioAssets() {
+  if (!editingItemId) return [];
+  const item = state.items.find((entry) => entry.id === editingItemId);
+  return normalizeItemAssets(item).filter((asset) => asset.type === "audio");
+}
+
+function renderAudioSelection() {
+  const status = document.querySelector("#itemAudioStatus");
+  const list = document.querySelector("#itemAudioList");
+  const clearButton = document.querySelector("#clearSelectedAudiosButton");
+  const existingAssets = editingAudioAssets();
+  const displayedNames = pendingAudioFiles.length
+    ? pendingAudioFiles.map((file) => file.name)
+    : existingAssets.map((asset) => asset.fileName || "Audio guardado");
+
+  if (pendingAudioFiles.length) {
+    const count = pendingAudioFiles.length;
+    status.textContent = `${count} audio${count === 1 ? "" : "s"} seleccionado${count === 1 ? "" : "s"}. Puedes anadir mas en otra seleccion.`;
+  } else if (existingAssets.length) {
+    const count = existingAssets.length;
+    status.textContent = `${count} audio${count === 1 ? "" : "s"} guardado${count === 1 ? "" : "s"}. Selecciona archivos nuevos para sustituirlos.`;
+  } else {
+    status.textContent = "Puedes seleccionar los audios en una o varias tandas.";
+  }
+
+  list.replaceChildren(...displayedNames.map((name) => {
+    const item = document.createElement("li");
+    item.textContent = name;
+    return item;
+  }));
+  list.hidden = displayedNames.length === 0;
+  clearButton.hidden = pendingAudioFiles.length === 0;
 }
 
 function applyCommercialOffer(code) {
@@ -1674,11 +1729,12 @@ function applyCommercialOffer(code) {
 
 function resetContentEditor() {
   editingItemId = null;
+  pendingAudioFiles = [];
   contentForm.reset();
   contentFormTitle.textContent = "Subir contenido";
   contentSubmitButton.textContent = "Guardar contenido";
   cancelEditButton.hidden = true;
-  document.querySelector("#itemAudioStatus").textContent = "Puedes seleccionar uno o varios archivos de audio.";
+  renderAudioSelection();
   document.querySelector("#itemBookStatus").textContent = "PDF o EPUB.";
   document.querySelector("#itemAccessDays").value = 0;
   document.querySelector("#itemIncludedInSubscription").checked = false;
@@ -1689,6 +1745,7 @@ function editContentItem(item) {
   if (!item || !isTeacher()) return;
 
   editingItemId = item.id;
+  pendingAudioFiles = [];
   contentForm.reset();
   const assets = normalizeItemAssets(item);
   const videoAsset = assets.find((asset) => asset.type === "video");
@@ -1711,9 +1768,7 @@ function editContentItem(item) {
   document.querySelector("#itemPreview").checked = Boolean(item.previewEnabled);
   document.querySelector("#itemPreviewDuration").value = item.previewDuration || "";
   document.querySelector("#itemYoutubeUrl").value = youtubeVideoId(videoAsset?.url) ? videoAsset.url : "";
-  document.querySelector("#itemAudioStatus").textContent = audioAssets.length
-    ? `${audioAssets.length} audio${audioAssets.length === 1 ? "" : "s"} actual${audioAssets.length === 1 ? "" : "es"}. Selecciona nuevos archivos para sustituirlos.`
-    : "Puedes seleccionar uno o varios archivos de audio.";
+  renderAudioSelection();
   document.querySelector("#itemBookStatus").textContent = bookAsset
     ? `Libro actual: ${bookAsset.fileName}. Selecciona otro para sustituirlo.`
     : "PDF o EPUB.";
@@ -2795,16 +2850,29 @@ document.querySelector("#itemPremium").addEventListener("change", (event) => {
 });
 
 document.querySelector("#itemAudioFile").addEventListener("change", async (event) => {
-  const files = [...event.target.files];
-  const file = files[0];
-  document.querySelector("#itemAudioStatus").textContent = files.length
-    ? `${files.length} audio${files.length === 1 ? "" : "s"} seleccionado${files.length === 1 ? "" : "s"}.`
-    : "Puedes seleccionar uno o varios archivos de audio.";
-  const duration = await readMediaDuration(file);
+  const selectedFiles = [...event.target.files];
+  const existingKeys = new Set(pendingAudioFiles.map((file) => `${file.name}:${file.size}:${file.lastModified}`));
+  selectedFiles.forEach((file) => {
+    const key = `${file.name}:${file.size}:${file.lastModified}`;
+    if (!existingKeys.has(key)) {
+      pendingAudioFiles.push(file);
+      existingKeys.add(key);
+    }
+  });
+  event.target.value = "";
+  renderAudioSelection();
+
+  const duration = await readMediaDuration(pendingAudioFiles.length === 1 ? pendingAudioFiles[0] : null);
   if (!duration) return;
 
-  if (files.length === 1) document.querySelector("#itemDuration").value = duration;
+  document.querySelector("#itemDuration").value = duration;
   notify(`Duracion detectada: ${duration}.`);
+});
+
+document.querySelector("#clearSelectedAudiosButton").addEventListener("click", () => {
+  pendingAudioFiles = [];
+  document.querySelector("#itemAudioFile").value = "";
+  renderAudioSelection();
 });
 
 document.querySelector("#itemBookFile").addEventListener("change", (event) => {
@@ -3039,7 +3107,7 @@ contentForm.addEventListener("submit", async (event) => {
   const type = document.querySelector("#itemType").value;
   const body = document.querySelector("#itemBody").value.trim();
   const youtubeUrl = document.querySelector("#itemYoutubeUrl").value.trim();
-  const audioFiles = [...document.querySelector("#itemAudioFile").files];
+  const audioFiles = [...pendingAudioFiles];
   const bookFile = document.querySelector("#itemBookFile").files[0] || null;
   const liveUrl = document.querySelector("#itemLiveUrl").value.trim();
   const premiumInput = document.querySelector("#itemPremium");
@@ -3170,7 +3238,10 @@ contentForm.addEventListener("submit", async (event) => {
     resetContentEditor();
     renderDashboard();
     renderPublicContent();
-    notify("El contenido se ha guardado con exito.");
+    const resourceCount = normalizeItemAssets(item).length;
+    notify(item.type === "pack"
+      ? `El pack se ha guardado con ${resourceCount} recurso${resourceCount === 1 ? "" : "s"}.`
+      : "El contenido se ha guardado con exito.");
   } catch (error) {
     console.error("Could not save content in Supabase:", error);
     notify("No se pudo guardar el contenido. Intentalo de nuevo.");
