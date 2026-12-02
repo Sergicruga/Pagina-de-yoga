@@ -538,6 +538,7 @@ async function processCheckoutReturn() {
 
     clearPendingCheckout();
     saveState();
+    await syncContentFromDatabase();
     history.replaceState(null, "", user ? "#dashboard" : "#inicio");
     updateHeader();
     if (user) renderDashboard();
