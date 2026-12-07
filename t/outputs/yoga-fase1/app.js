@@ -49,6 +49,28 @@ const commercialOffers = [
     includedInSubscription: false
   },
   {
+    code: "recorded-classes-5",
+    title: "Bono 5 clases grabadas",
+    description: "Cinco clases grabadas para practicar cuando quieras durante el periodo de acceso.",
+    price: null,
+    accessDays: 0,
+    expectedVideoCount: 5,
+    type: "pack",
+    category: "Yoga",
+    includedInSubscription: false
+  },
+  {
+    code: "recorded-classes-10",
+    title: "Bono 10 clases grabadas",
+    description: "Diez clases grabadas para practicar cuando quieras durante el periodo de acceso.",
+    price: null,
+    accessDays: 0,
+    expectedVideoCount: 10,
+    type: "pack",
+    category: "Yoga",
+    includedInSubscription: false
+  },
+  {
     code: "live-class",
     title: "Clase en directo",
     description: "Una practica en directo con Miriam. Gratuita para personas con una suscripcion activa.",
@@ -767,6 +789,20 @@ function youtubeEmbedUrl(value, endSeconds = 0) {
   return url.toString();
 }
 
+function youtubeUrlsFromInput(value) {
+  const seenVideoIds = new Set();
+  return String(value || "")
+    .split(/\r?\n/)
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .filter((entry) => {
+      const videoId = youtubeVideoId(entry);
+      if (!videoId || seenVideoIds.has(videoId)) return false;
+      seenVideoIds.add(videoId);
+      return true;
+    });
+}
+
 function normalizeItemAssets(item) {
   if (Array.isArray(item?.assets) && item.assets.length > 0) return [...item.assets];
   if (!item?.mediaUrl) return [];
@@ -989,29 +1025,36 @@ async function saveContentToDatabase(item, inputs = {}) {
   const retainedAssets = [];
   const newAssets = [];
 
-  const existingVideo = existingAssets.find((asset) => asset.type === "video");
-  const youtubeUrl = String(inputs.youtubeUrl || "").trim();
+  const existingVideos = existingAssets.filter((asset) => asset.type === "video");
+  const youtubeUrls = Array.isArray(inputs.youtubeUrls) ? inputs.youtubeUrls : [];
   if (allowedTypes.includes("video")) {
-    if (youtubeUrl) {
-      const videoId = youtubeVideoId(youtubeUrl);
-      if (!videoId) throw new Error("El enlace de YouTube no es valido");
-      const canonicalUrl = `https://www.youtube.com/watch?v=${videoId}`;
-      if (existingVideo?.storageBucket === "youtube" && youtubeVideoId(existingVideo.url) === videoId) {
-        retainedAssets.push(existingVideo);
-      } else {
+    if (youtubeUrls.length) {
+      const existingByVideoId = new Map(existingVideos
+        .filter((asset) => asset.storageBucket === "youtube" && youtubeVideoId(asset.url))
+        .map((asset) => [youtubeVideoId(asset.url), asset]));
+
+      youtubeUrls.forEach((youtubeUrl, index) => {
+        const videoId = youtubeVideoId(youtubeUrl);
+        if (!videoId) throw new Error("Uno de los enlaces de YouTube no es valido");
+        const existingVideo = existingByVideoId.get(videoId);
+        if (existingVideo) {
+          retainedAssets.push({ ...existingVideo, position: index });
+          return;
+        }
+
         newAssets.push({
           type: "video",
-          url: canonicalUrl,
+          url: `https://www.youtube.com/watch?v=${videoId}`,
           storageBucket: "youtube",
           storagePath: null,
-          fileName: "YouTube",
+          fileName: youtubeUrls.length > 1 ? `Clase ${index + 1}` : "YouTube",
           mimeType: "text/html",
-          position: 0,
+          position: index,
           metadata: { provider: "youtube", videoId }
         });
-      }
-    } else if (existingVideo) {
-      retainedAssets.push(existingVideo);
+      });
+    } else {
+      retainedAssets.push(...existingVideos);
     }
   }
 
@@ -1642,6 +1685,8 @@ function updateContentTypeFields(syncCategory = false) {
   const previewOptions = contentForm.querySelector(".preview-options");
   const categoryInput = document.querySelector("#itemCategory");
   const help = document.querySelector("#itemTypeHelp");
+  const youtubeLabel = document.querySelector("#itemYoutubeLabel");
+  const youtubeHelp = document.querySelector("#itemYoutubeHelp");
   const priceLabel = document.querySelector("#itemPriceLabel");
   const priceHelp = document.querySelector("#itemPriceHelp");
   const accessDaysLabel = document.querySelector("#itemAccessDaysLabel");
@@ -1662,6 +1707,15 @@ function updateContentTypeFields(syncCategory = false) {
     live: "Anade el enlace privado de Zoom, Meet u otra plataforma. Las personas suscritas acceden sin coste adicional."
   };
   help.textContent = helpMessages[type] || "";
+  const selectedOffer = commercialOffers.find((offer) => offer.code === document.querySelector("#itemOfferCode").value);
+  const expectedVideoCount = Number(selectedOffer?.expectedVideoCount || 0);
+  const enteredVideoCount = youtubeUrlsFromInput(document.querySelector("#itemYoutubeUrls").value).length;
+  youtubeLabel.textContent = type === "pack" ? "Enlaces de YouTube" : "Enlace de YouTube";
+  youtubeHelp.textContent = expectedVideoCount
+    ? `${enteredVideoCount} de ${expectedVideoCount} enlaces validos. Anade uno por linea.`
+    : type === "pack"
+      ? `${enteredVideoCount ? `${enteredVideoCount} enlace${enteredVideoCount === 1 ? "" : "s"} valido${enteredVideoCount === 1 ? "" : "s"}. ` : ""}Puedes anadir varios, uno por linea.`
+      : "Puede ser un enlace normal, corto, Shorts o embed.";
   priceLabel.textContent = type === "pack"
     ? "Precio total del pack (obligatorio si es de pago)"
     : type === "live"
@@ -1715,13 +1769,16 @@ function renderAudioSelection() {
 
 function applyCommercialOffer(code) {
   const offer = commercialOffers.find((entry) => entry.code === code);
-  if (!offer) return;
+  if (!offer) {
+    updateContentTypeFields();
+    return;
+  }
 
   document.querySelector("#itemTitle").value = offer.title;
   document.querySelector("#itemDescription").value = offer.description;
   document.querySelector("#itemType").value = offer.type;
   document.querySelector("#itemCategory").value = offer.category;
-  document.querySelector("#itemPrice").value = offer.price;
+  document.querySelector("#itemPrice").value = offer.price ?? "";
   document.querySelector("#itemAccessDays").value = offer.accessDays;
   document.querySelector("#itemPremium").checked = true;
   document.querySelector("#itemIncludedInSubscription").checked = offer.includedInSubscription;
@@ -1749,7 +1806,7 @@ function editContentItem(item) {
   pendingAudioFiles = [];
   contentForm.reset();
   const assets = normalizeItemAssets(item);
-  const videoAsset = assets.find((asset) => asset.type === "video");
+  const videoAssets = assets.filter((asset) => asset.type === "video");
   const audioAssets = assets.filter((asset) => asset.type === "audio");
   const bookAsset = assets.find((asset) => asset.type === "document");
 
@@ -1768,14 +1825,17 @@ function editContentItem(item) {
   document.querySelector("#itemLiveUrl").value = item.liveUrl || "";
   document.querySelector("#itemPreview").checked = Boolean(item.previewEnabled);
   document.querySelector("#itemPreviewDuration").value = item.previewDuration || "";
-  document.querySelector("#itemYoutubeUrl").value = youtubeVideoId(videoAsset?.url) ? videoAsset.url : "";
+  document.querySelector("#itemYoutubeUrls").value = videoAssets
+    .filter((asset) => youtubeVideoId(asset.url))
+    .map((asset) => asset.url)
+    .join("\n");
   renderAudioSelection();
   document.querySelector("#itemBookStatus").textContent = bookAsset
     ? `Libro actual: ${bookAsset.fileName}. Selecciona otro para sustituirlo.`
     : "PDF o EPUB.";
 
   updateContentTypeFields();
-  if (videoAsset?.url && !youtubeVideoId(videoAsset.url)) {
+  if (videoAssets.some((asset) => asset.url && !youtubeVideoId(asset.url))) {
     document.querySelector("#itemTypeHelp").textContent += " El video MP4 actual se conservara mientras no pegues un enlace nuevo.";
   }
   contentFormTitle.textContent = `Editar: ${item.title}`;
@@ -2009,8 +2069,9 @@ function renderCommercialOffers() {
       const item = state.items.find((entry) => entry.offerCode === offer.code);
       const available = Boolean(item?.databaseId);
       const unlocked = Boolean(item && canOpen(item));
-      const price = item?.price || offer.price;
+      const price = Number(item?.price || offer.price || 0);
       const accessDays = item?.accessDays ?? offer.accessDays;
+      const displayedPrice = price > 0 ? formatPrice(price) : "Precio por confirmar";
       let action = '<button class="secondary-button" type="button" disabled>Proximamente</button>';
 
       if (available && unlocked) {
@@ -2025,7 +2086,7 @@ function renderCommercialOffers() {
           <h3>${escapeHtml(offer.title)}</h3>
           <p>${escapeHtml(offer.description)}</p>
           <div class="offer-price-row">
-            <strong>${escapeHtml(formatPrice(price))}</strong>
+            <strong>${escapeHtml(displayedPrice)}</strong>
             <span>${accessDays > 0 ? `${escapeHtml(String(accessDays))} dias de acceso` : "Sin caducidad"}</span>
           </div>
           ${offer.includedInSubscription ? '<p class="offer-benefit">Gratis con una suscripcion activa.</p>' : ""}
@@ -2422,7 +2483,7 @@ function openMediaViewer(item, preview = false) {
       return;
     }
 
-    availableAssets.forEach((asset) => {
+    availableAssets.forEach((asset, index) => {
       if (asset.type === "document") {
         appendDocumentViewer(mediaDialogBody, asset);
         return;
@@ -2434,7 +2495,7 @@ function openMediaViewer(item, preview = false) {
         const heading = document.createElement("h3");
         heading.textContent = asset.fileName && asset.fileName !== "YouTube"
           ? asset.fileName
-          : asset.type === "video" ? "Video del pack" : "Audio del pack";
+          : asset.type === "video" ? `Clase ${index + 1}` : "Audio del pack";
         block.append(heading);
       }
       block.append(createPlayableMedia(asset, item));
@@ -2846,6 +2907,7 @@ document.querySelector("#itemType").addEventListener("change", () => updateConte
 document.querySelector("#itemOfferCode").addEventListener("change", (event) => {
   applyCommercialOffer(event.target.value);
 });
+document.querySelector("#itemYoutubeUrls").addEventListener("input", () => updateContentTypeFields());
 document.querySelector("#itemPremium").addEventListener("change", (event) => {
   if (!event.target.checked) document.querySelector("#itemIncludedInSubscription").checked = false;
 });
@@ -3107,7 +3169,12 @@ contentForm.addEventListener("submit", async (event) => {
   const rawTitle = titleInput.value.trim();
   const type = document.querySelector("#itemType").value;
   const body = document.querySelector("#itemBody").value.trim();
-  const youtubeUrl = document.querySelector("#itemYoutubeUrl").value.trim();
+  const youtubeInput = document.querySelector("#itemYoutubeUrls");
+  const rawYoutubeEntries = youtubeInput.value
+    .split(/\r?\n/)
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  const youtubeUrls = youtubeUrlsFromInput(youtubeInput.value);
   const audioFiles = [...pendingAudioFiles];
   const bookFile = document.querySelector("#itemBookFile").files[0] || null;
   const liveUrl = document.querySelector("#itemLiveUrl").value.trim();
@@ -3124,7 +3191,7 @@ contentForm.addEventListener("submit", async (event) => {
   const hasExistingVideo = existingAssets.some((asset) => asset.type === "video");
   const hasExistingAudio = existingAssets.some((asset) => asset.type === "audio");
   const hasExistingBook = existingAssets.some((asset) => asset.type === "document");
-  const hasVideo = Boolean(youtubeVideoId(youtubeUrl)) || (!youtubeUrl && hasExistingVideo);
+  const hasVideo = youtubeUrls.length > 0 || (rawYoutubeEntries.length === 0 && hasExistingVideo);
   const hasAudio = audioFiles.length > 0 || hasExistingAudio;
   const hasBook = Boolean(bookFile) || hasExistingBook;
 
@@ -3135,15 +3202,21 @@ contentForm.addEventListener("submit", async (event) => {
     return;
   }
 
-  if (youtubeUrl && !youtubeVideoId(youtubeUrl)) {
-    notify("Pega un enlace valido de YouTube.");
-    document.querySelector("#itemYoutubeUrl").focus();
+  if (youtubeUrls.length !== rawYoutubeEntries.length) {
+    notify("Revisa los enlaces de YouTube. Debe haber un enlace valido y diferente por linea.");
+    youtubeInput.focus();
+    return;
+  }
+
+  if (type === "video" && youtubeUrls.length > 1) {
+    notify("El contenido de tipo video admite un solo enlace. Para varios videos utiliza un pack.");
+    youtubeInput.focus();
     return;
   }
 
   if (type === "video" && !hasVideo) {
     notify("Pega el enlace de YouTube del video.");
-    document.querySelector("#itemYoutubeUrl").focus();
+    youtubeInput.focus();
     return;
   }
 
@@ -3167,6 +3240,13 @@ contentForm.addEventListener("submit", async (event) => {
 
   if (type === "pack" && !hasVideo && !hasAudio && !hasBook) {
     notify("Anade al menos un video, audio o libro al pack.");
+    return;
+  }
+
+  const selectedOffer = commercialOffers.find((offer) => offer.code === offerCode);
+  if (selectedOffer?.expectedVideoCount && youtubeUrls.length !== selectedOffer.expectedVideoCount) {
+    notify(`Este bono debe incluir exactamente ${selectedOffer.expectedVideoCount} clases de YouTube.`);
+    youtubeInput.focus();
     return;
   }
 
@@ -3219,7 +3299,7 @@ contentForm.addEventListener("submit", async (event) => {
 
   try {
     const previousItemId = item.id;
-    item = await saveContentToDatabase(item, { youtubeUrl, audioFiles, bookFile });
+    item = await saveContentToDatabase(item, { youtubeUrls, audioFiles, bookFile });
 
     if (wasEditing) {
       const itemIndex = state.items.findIndex((entry) => entry.id === previousItemId);
