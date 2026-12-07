@@ -783,8 +783,13 @@ function youtubeEmbedUrl(value, endSeconds = 0) {
   url.searchParams.set("rel", "0");
   url.searchParams.set("playsinline", "1");
   if (endSeconds > 0) {
+    url.searchParams.set("start", "0");
     url.searchParams.set("end", String(endSeconds));
     url.searchParams.set("autoplay", "1");
+    url.searchParams.set("controls", "0");
+    url.searchParams.set("disablekb", "1");
+    url.searchParams.set("fs", "0");
+    url.searchParams.set("iv_load_policy", "3");
   }
   return url.toString();
 }
@@ -2369,7 +2374,7 @@ function createPlayableMedia(asset, item, previewLimit = 0) {
     iframe.src = embedUrl;
     iframe.title = item.title;
     iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
-    iframe.allowFullscreen = true;
+    iframe.allowFullscreen = previewLimit <= 0;
     return iframe;
   }
 
@@ -2434,11 +2439,11 @@ function openMediaViewer(item, preview = false) {
   mediaDialogTitle.textContent = restrictedPreview ? `Trailer: ${item.title}` : item.title;
   mediaDialogBody.replaceChildren();
 
-  const previewLimit = preview ? previewLimitInSeconds(item.previewDuration) : 0;
+  const previewLimit = preview ? previewLimitInSeconds(item.previewDuration) || 120 : 0;
   if (preview) {
     const note = document.createElement("p");
     note.className = "media-preview-note";
-    note.textContent = `Vista previa disponible: ${item.previewDuration || "duracion limitada"}.`;
+    note.textContent = `Vista previa disponible: ${item.previewDuration || "2 min"}.`;
     mediaDialogBody.append(note);
   }
 
